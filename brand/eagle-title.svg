@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 498 174">
+  <g fill="#fff3df">
+    <path d="M0 5 86 15v27H32v15h44v26H32v17h54v29H0z"/>
+    <path fill-rule="evenodd" d="m117 18 58 7 26 104h-35l-4-18h-37l-4 18H88zm15 68h24l-10-40h-5z"/>
+    <path d="m226 31 60 7q10 1 10 12v14h-31V62l-25-3v43h26V87h-13V68h43v48q0 13-13 13h-63q-13 0-13-13V44q0-15 19-13"/>
+    <path d="m306 40 31 4v58h52v27h-83z"/>
+    <path d="m397 51 78 10v22l-49-5v8l42 3v17l-42-2v6h49v19h-78z"/>
+  </g>
+  <path fill="#ef6538" d="M0 136h475l-11 6H0zM483 105h15v24h-15z"/>
+  <path fill="#ffb44b" d="M0 148h67l-6 4H0zm0 9h56l-6 4H0zm0 9h45l-6 4H0z"/>
+  <text x="77" y="169" fill="#fff3df" font-family="monospace" font-size="21" font-weight="700" letter-spacing="7" textLength="389" lengthAdjust="spacing">LUNAR RESCUE</text>
+</svg>

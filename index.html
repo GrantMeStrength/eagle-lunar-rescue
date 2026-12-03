@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101315">
+<meta name="description" content="Pilot an Eagle transporter in a retro lunar rescue arcade game.">
+<title>Eagle · Lunar Rescue</title>
+<link rel="stylesheet" href="style.css?v=6">
+<link rel="icon" type="image/svg+xml" href="brand/alpha-moonbase.svg">
+<link rel="preload" as="image" href="sprites/eagle-hero.webp">
+<link rel="preload" as="image" href="sprites/eagle-side.webp">
+<script src="game.js?v=7" defer></script>
+</head>
+<body>
+<main class="console">
+  <header class="mast">
+    <div class="identity"><img class="mark" src="brand/alpha-moonbase.svg" width="144" height="112" alt="Alpha Moonbase patch"><div><span class="eyebrow">LUNAR FLIGHT CONTROL</span><h1>EAGLE <span>/</span> LUNAR RESCUE</h1></div></div>
+    <div class="utility"><button id="sound" type="button" aria-pressed="false">Sound off</button><button id="pause" type="button" disabled>Pause</button></div>
+  </header>
+
+  <div class="deck">
+    <section class="viewport" aria-label="Flight simulator">
+      <div class="scopebar"><span><i></i> FLIGHT VIEW</span><span id="compact-telemetry" aria-label="Flight telemetry"></span><span id="sector">SECTOR 01</span></div>
+      <div class="screen">
+        <canvas id="flight" aria-label="Side-view lunar terrain and Eagle transporter"></canvas>
+        <div class="overlay" id="brief" data-state="ready">
+          <div class="briefcard">
+            <p class="eyebrow" id="brief-label">FLIGHT BRIEFING</p>
+            <img class="mission-title" src="brand/eagle-title.svg" width="498" height="174" alt="" fetchpriority="high">
+            <h2 id="brief-title">Bring them home.</h2>
+            <p id="brief-copy">A survey team is stranded beyond the ridge. Fly three rescue routes through lunar craters, relay towers, and meteor traffic. Land softly, wait for all four astronauts to board, then ferry them to Moonbase Alpha.</p>
+            <button class="launch" id="launch" type="button">Launch Eagle</button>
+          </div>
+        </div>
+      </div>
+      <div class="radiobar"><span class="eyebrow">COMMS</span><span id="radio" role="status">Flight Control standing by.</span></div>
+    </section>
+
+    <aside class="instruments" aria-label="Flight instruments">
+      <section class="panel mission">
+        <h2 class="eyebrow">ACTIVE OBJECTIVE</h2>
+        <strong id="objective">Reach the survey team</strong>
+        <p id="guidance">Follow the amber beacon to the pickup pad.</p>
+      </section>
+      <section class="panel telemetry" aria-label="Telemetry">
+        <h2 class="eyebrow">TELEMETRY</h2>
+        <div class="reading"><span>Fuel</span><strong id="fuel">100%</strong></div><progress id="fuel-gauge" value="100" max="100" aria-label="Fuel"></progress>
+        <div class="reading"><span>Hull</span><strong id="hull">100%</strong></div><progress id="hull-gauge" value="100" max="100" aria-label="Hull"></progress>
+        <dl><div><dt>Altitude</dt><dd id="altitude">000 <small>m</small></dd></div><div><dt>Vertical speed</dt><dd id="speed">0.0 <small>m/s</small></dd></div></dl>
+      </section>
+      <section class="panel route" aria-label="Mission route">
+        <h2 class="eyebrow">FLIGHT PATH</h2>
+        <div class="track"><span id="position"></span><b></b><b></b><b></b></div>
+        <div class="stops"><span>START</span><span>PICKUP</span><span>Moonbase Alpha</span></div>
+        <p id="score">Best: 0 crew rescued</p>
+      </section>
+    </aside>
+  </div>
+
+  <footer class="controls" aria-label="Flight controls">
+    <div class="control-set">
+      <button type="button" data-control="left" aria-label="Steer left"><kbd>←</kbd> Left</button>
+      <button type="button" data-control="right" aria-label="Steer right"><kbd>→</kbd> Right</button>
+      <button type="button" data-control="thrust" aria-label="Apply thrust"><kbd>↑</kbd> Thrust</button>
+      <button type="button" data-control="brake" aria-label="Apply airbrake"><kbd>↓</kbd> Brake</button>
+    </div>
+    <span class="key-note">WASD or arrows · Space thrusts · Esc pauses</span>
+  </footer>
+</main>
+</body>
+</html>
