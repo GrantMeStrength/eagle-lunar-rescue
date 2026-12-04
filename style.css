@@ -144,3 +144,7 @@ dl{border-top:1px solid var(--line);padding-top:.7rem;margin:.25rem 0 0;display:
   body:not([data-flight-active]) .overlay{position:relative;min-height:inherit}
   body:not([data-flight-active]) .utility button{min-height:44px}
 }
+.mission-select{display:grid;gap:.2rem;font-family:var(--panel-face);font-size:.8rem;color:var(--muted)}
+.mission-select select{min-height:44px;border:1px solid var(--line);border-radius:3px;background:#202527;color:var(--cream);padding:0 .5rem;font:inherit;font-size:1rem}
+.mission-action:not([hidden]){flex:1 0 auto;min-height:44px}
+#brief[data-state="mission-ready"]{background:linear-gradient(90deg,#101418ef,#10141843 78%)}

@@ -6,12 +6,12 @@
 <meta name="theme-color" content="#101315">
 <meta name="description" content="Pilot an Eagle transporter in a retro lunar rescue arcade game.">
 <title>Eagle · Lunar Rescue</title>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <link rel="icon" type="image/svg+xml" href="brand/alpha-moonbase.svg">
 <link rel="preload" as="image" href="sprites/eagle-hero.webp">
 <link rel="preload" as="image" href="sprites/eagle-side.webp">
 <link rel="preload" as="image" href="sprites/eagle-bank.webp">
-<script src="game.js?v=9" defer></script>
+<script src="game.js?v=10" defer></script>
 </head>
 <body>
 <main class="console">
@@ -33,7 +33,16 @@
             <p id="brief-copy">A survey team is stranded beyond the ridge. Fly three rescue routes through lunar craters, relay towers, and meteor traffic. Land softly, wait for all four astronauts to board, then ferry them to Moonbase Alpha.</p>
             <div class="brief-actions">
               <button class="launch" id="launch" type="button">Launch Eagle</button>
-              <button id="switch-mission" type="button">Try waste transfer</button>
+              <label class="mission-select">Mission
+                <select id="mission-select">
+                  <option value="rescue">Lunar Rescue</option>
+                  <option value="waste">Waste Transfer</option>
+                  <option value="night">Long Night</option>
+                  <option value="tow">Drifting Eagle</option>
+                  <option value="signal">False Beacon</option>
+                  <option value="escort">First Contact</option>
+                </select>
+              </label>
             </div>
           </div>
         </div>
@@ -75,6 +84,7 @@
       <button type="button" data-control="raise"><kbd>E</kbd> Raise hook</button>
       <button type="button" id="release-load"><kbd>X</kbd> Release load</button>
     </div>
+    <button id="mission-action" class="mission-action" type="button" hidden><kbd>F</kbd> <span id="mission-action-label"></span></button>
     <span class="key-note">WASD or arrows · Space thrusts · Esc pauses</span>
   </footer>
 </main>

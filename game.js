@@ -38,6 +38,41 @@ const wasteRoute = {
   hazards:["mast","rock"],
   warning:"Hover above a canister. Hold Lower hook (Q), then Raise hook (E)."
 };
+const specialRoutes = {
+  night: {
+    name:"Long Night", pickup:1880, base:3510, floor:510,
+    skyline:[-36,-102,-142,-116,-57,7,23,27,12,5], hazards:["rock"],
+    warning:"Lights on. The crew beacon pings every five seconds. Watch the crater walls."
+  },
+  tow: {
+    name:"Drifting Eagle", pickup:1200, base:3160, floor:514,
+    skyline:[-32,-61,-86,-32,20,-26,-58,-19,3,0], hazards:["rock","mast"],
+    warning:"Locate the disabled Eagle. Match its velocity and approach from above-right."
+  },
+  signal: {
+    name:"False Beacon", pickup:2240, base:3710, floor:514,
+    skyline:[-26,-63,-48,10,-11,-57,-82,-24,8,0], hazards:["rock"],
+    warning:"An alien probe is broadcasting copies of the distress call. Scan the signals."
+  },
+  escort: {
+    name:"First Contact", pickup:840, base:3080, floor:512,
+    skyline:[-41,-62,-14,8,-32,-82,-101,-33,14,0], hazards:["rock","mast"],
+    warning:"A refugee shuttle is requesting safe passage. Approach from above, then fly ahead."
+  }
+};
+
+const missionBriefs = {
+  rescue:["FLIGHT BRIEFING","Bring them home.","Fly three rescue routes. Land softly, wait for all four astronauts to board, then ferry them to Moonbase Alpha.","Launch Eagle"],
+  waste:["WASTE TRANSFER","Race the clock.","Move two unstable nuclear-waste canisters to the isolation zone. Hold Lower hook (Q), then Raise hook (E). Set each canister down gently and use Release load (X).","Start transfer"],
+  night:["LONG NIGHT","Follow the signal.","Descend into a crater in darkness. Your landing lights reveal the terrain ahead. Watch and listen for the crew beacon, then return to Moonbase Alpha.","Launch Eagle"],
+  tow:["DRIFTING EAGLE","Bring the ship back.","Match the disabled Eagle’s speed. Fly about one ship length to its right and slightly above, then tap Attach tow (F). Deliver it to the recovery pad without colliding.","Launch Eagle"],
+  signal:["FALSE BEACON","Trust the scan.","An alien probe is imitating Alpha’s distress beacon. Fly within 190 m of a beacon and tap Scan signal (F). Locate the real crew, then bring them home.","Launch Eagle"],
+  escort:["FIRST CONTACT","Guide them home.","An alien refugee shuttle needs a guide. Approach from above, then fly ahead and stay inside its escort band. Guide it to Alpha, then land to complete first contact.","Launch Eagle"]
+};
+
+const beaconPeriod=5;
+const recoveryClearance=105;
+const towRestLength=145;
 const wasteTimeLimit = 145;
 const winchMin = 8;
 const winchMax = 127;
@@ -55,7 +90,7 @@ const controls = [...document.querySelectorAll("[data-control]")];
 const keys = {ArrowLeft:"left",KeyA:"left",ArrowRight:"right",KeyD:"right",ArrowUp:"thrust",KeyW:"thrust",Space:"thrust",ArrowDown:"brake",KeyS:"brake",KeyQ:"lower",KeyE:"raise"};
 let mode = "ready";
 let mission = "rescue";
-let winch;
+let winch, encounter;
 let canisters = [];
 let stage = 1;
 let sector, pickup, base, length, terrain;
@@ -89,7 +124,8 @@ function buildTerrain() {
   const legs = [[320,pickup-150],[pickup+150,base-150]];
   for (let leg=0; leg<legs.length; leg++) {
     const [start,end] = legs[leg];
-    sector.skyline.forEach((rise,index) => {
+    const profile=mission==="night" && leg===1 ? [...sector.skyline].reverse() : sector.skyline;
+    profile.forEach((rise,index) => {
       const fraction = (index+1)/(sector.skyline.length+1);
       points.push([start+(end-start)*fraction,floor+rise]);
     });
@@ -118,7 +154,7 @@ function buildHazards() {
 }
 
 function prepare() {
-  sector = mission === "waste" ? wasteRoute : sectors[stage-1];
+  sector=mission==="waste" ? wasteRoute : specialRoutes[mission] ?? sectors[stage-1];
   ({pickup,base} = sector);
   length = base + 310;
   terrain = buildTerrain();
@@ -137,36 +173,54 @@ function prepare() {
   boarding = false;
   lastPad = "START";
   clock = 0;
+  encounter={
+    nextPing:0, pulseUntil:0, scanned:new Set(), verified:false,
+    target:{x:pickup,y:mission==="tow" ? 265 : 185,vx:0,vy:0},
+    attached:false, recovered:false, following:false
+  };
   camera = 0;
   syncHud();
 }
 
-function carrying() { return mission === "rescue" && aboard === crew.length; }
+function crewMission() { return mission==="rescue" || mission==="night" || mission==="signal"; }
+function carrying() { return crewMission() && aboard===crew.length; }
+
+function signalPositions() { return [pickup-880,pickup-430,pickup,pickup+540]; }
 
 function destination() {
-  if (mission === "rescue") return carrying() ? {x:base,label:moonbaseName} : {x:pickup,label:"PICKUP"};
+  if (crewMission()) {
+    if (carrying()) return {x:base,label:moonbaseName};
+    if (mission==="signal" && !encounter.verified) {
+      return {x:signalPositions().find(x=>!encounter.scanned.has(x)) ?? pickup,label:"UNVERIFIED SIGNAL"};
+    }
+    return {x:pickup,label:mission==="night" ? "DISTRESS PING" : "PICKUP"};
+  }
+  if (mission==="tow" || mission==="escort") {
+    const atBase=encounter.attached || encounter.recovered || encounter.following;
+    return atBase ? {x:base,label:mission==="tow" ? "RECOVERY PAD" : moonbaseName}
+      : {x:encounter.target.x,label:mission==="tow" ? "DISABLED EAGLE" : "ALIEN SHUTTLE"};
+  }
   if (winch.load) return {x:base,label:"ISOLATION PAD"};
   return {x:canisters.find(crate=>!crate.delivered)?.x ?? base,label:"CANISTERS"};
 }
 
-function selectMission() {
-  mission = mission === "rescue" ? "waste" : "rescue";
-  mode = "ready";
-  stage = 1;
-  rescued = 0;
+function selectMission(value) {
+  if (!Object.hasOwn(missionBriefs,value) || value===mission) return;
+  mission=value;
+  mode="ready";
+  stage=1;
+  rescued=0;
   clearInput();
   prepare();
   document.body?.removeAttribute("data-flight-active");
-  el("pause").disabled = true;
-  el("switch-mission").textContent = mission === "waste" ? "Back to rescue" : "Try waste transfer";
-  el("winch-controls").hidden = mission !== "waste";
-  el("route-destination").textContent = mission === "waste" ? "Isolation Zone" : moonbaseName;
-  if (mission === "waste") {
-    overlay("WASTE TRANSFER", "Race the clock.", "Move two unstable nuclear-waste canisters to the isolation zone. Hover low and hold Lower hook (Q), then Raise hook (E). Set each canister down gently and use Release load (X).", "Start transfer");
-    el("brief").dataset.state = "waste-ready";
-  } else {
-    overlay("FLIGHT BRIEFING", "Bring them home.", "A survey team is stranded beyond the ridge. Fly three rescue routes through lunar craters, relay towers, and meteor traffic. Land softly, wait for all four astronauts to board, then ferry them to Moonbase Alpha.", "Launch Eagle");
-  }
+  el("pause").disabled=true;
+  el("mission-select").value=mission;
+  el("winch-controls").hidden=mission!=="waste";
+  el("mission-action").hidden=mission!=="tow" && mission!=="signal";
+  el("mission-action-label").textContent=mission==="tow" ? "Attach tow" : "Scan signal";
+  el("route-destination").textContent=mission==="waste" ? "Isolation Zone" : moonbaseName;
+  overlay(...missionBriefs[mission]);
+  if (mission!=="rescue") el("brief").dataset.state="mission-ready";
   comms("Flight Control standing by.");
 }
 
@@ -236,6 +290,19 @@ function finish(success, reason, explode = true) {
     syncHud();
     comms("Both canisters secured in the isolation zone.");
     overlay("TRANSFER COMPLETE", "Zone secured.", "Both canisters reached the isolation zone before the timer expired.", "Fly again");
+    clickTone(660,.24);
+    return;
+  }
+  if (mission!=="rescue") {
+    const completion={
+      night:"The stranded crew is safe at Moonbase Alpha.",
+      tow:"The disabled Eagle and its crew are safe at the recovery pad.",
+      signal:"The crew is safe. Alpha has logged the alien probe’s false signals.",
+      escort:"The alien refugees have reached Moonbase Alpha safely."
+    }[mission];
+    syncHud();
+    comms(completion);
+    overlay("MISSION COMPLETE","All clear.",completion,"Fly again");
     clickTone(660,.24);
     return;
   }
@@ -386,9 +453,9 @@ function step(dt) {
       p.vy = -21;
     } else {
       p.vy = 0;
-      if (mission === "rescue" && pad === "PICKUP" && !carrying() && Math.abs(p.vx) <= 18 && !thrust) {
+      if (crewMission() && (mission!=="signal" || encounter.verified) && pad === "PICKUP" && !carrying() && Math.abs(p.vx) <= 18 && !thrust) {
         boardCrew(dt);
-      } else if (pad === "BASE" && carrying()) {
+      } else if (pad==="BASE" && (carrying() || encounter.recovered)) {
         finish(true);
         return;
       } else if (!pad && lastPad) {
@@ -406,6 +473,9 @@ function step(dt) {
     updateWinch(dt,(p.vx-previousVx)/dt);
     if (mode !== "flight") return;
   }
+
+  updateEncounter(dt);
+  if (mode!=="flight") return;
 
   if (p.invulnerable===0) {
     for (const hazard of obstacles) {
@@ -429,6 +499,103 @@ function step(dt) {
   }
   hudTime += dt;
   if (hudTime >= .12) { syncHud(); hudTime = 0; }
+}
+
+function updateEncounter(dt) {
+  if (mission==="night" && clock>=encounter.nextPing) {
+    encounter.nextPing=clock+beaconPeriod;
+    encounter.pulseUntil=clock+1.4;
+    const {x}=destination();
+    const range=Math.round(Math.abs(x-ship.x)/10)*10;
+    const name=carrying() ? "Alpha beacon" : "Crew beacon";
+    comms(`${name}: ${range} m ${x>=ship.x ? "right" : "left"}.`);
+    clickTone(carrying() ? 420 : 680,.16);
+  }
+
+  if ((mission!=="tow" && mission!=="escort") || encounter.recovered) return;
+  const target=encounter.target;
+  const dx=ship.x-target.x, dy=ship.y-target.y;
+  if (mission==="escort") {
+    const inBand=dx>80 && dx<245 && Math.abs(dy)<95;
+    if (inBand!==encounter.following) {
+      encounter.following=inBand;
+      comms(inBand ? "Alien shuttle: We see you. Keep that distance." : "Alien shuttle: Holding. Move ahead and stay in escort range.");
+    }
+    target.vx+=((inBand ? 92 : 0)-target.vx)*Math.min(1,dt*2.1);
+    target.x=Math.min(base,target.x+target.vx*dt);
+    target.y=185+Math.sin(clock*1.2)*10;
+    if (target.x>=base-1) {
+      encounter.recovered=true;
+      target.vx=0;
+      target.y=ground(base)-23;
+      comms("Alien shuttle secure. Land at Moonbase Alpha.");
+      syncHud();
+      return;
+    }
+  } else if (!encounter.attached) {
+    target.x=pickup+Math.sin(clock*.23)*125;
+    target.y=260+Math.sin(clock*.47)*24;
+    target.vx=Math.cos(clock*.23)*28.75;
+    target.vy=Math.cos(clock*.47)*11.28;
+  } else {
+    const anchorX=ship.x-towRestLength;
+    const anchorY=ship.y+43;
+    target.vx+=(2.8*(anchorX-target.x)+2.7*(ship.vx-target.vx))*dt;
+    target.vy+=(3*(anchorY-target.y)+3.2*(ship.vy-target.vy))*dt;
+    target.x+=target.vx*dt;
+    target.y+=target.vy*dt;
+    const cableLength=Math.hypot(target.x-ship.x,target.y-ship.y);
+    if (cableLength>252) {
+      encounter.attached=false;
+      comms("Tow line broke. Match speed and reconnect.");
+      return;
+    }
+    const terrainClearance=ground(target.x)-target.y;
+    if (Math.abs(target.x-base)<85 && terrainClearance>=32 && terrainClearance<recoveryClearance &&
+        Math.abs(target.vx)<39 && Math.abs(target.vy)<36) {
+      encounter.recovered=true;
+      encounter.attached=false;
+      Object.assign(target,{x:base-75,y:ground(base-75)-20,vx:0,vy:0});
+      comms("Recovery team has the disabled Eagle. Land at Alpha.");
+      syncHud();
+      return;
+    }
+    if (terrainClearance<15) {
+      finish(false,"The disabled Eagle hit the terrain. Keep the tow higher until the recovery pad.");
+      return;
+    }
+  }
+
+  if (Math.abs(ship.x-target.x)<69 && Math.abs(ship.y-target.y)<31) {
+    finish(false,mission==="tow" ? "The Eagles collided. Leave more room when you match speed." : "The Eagle collided with the alien shuttle. Keep a safe lead.");
+  }
+}
+
+function missionAction() {
+  if (mode!=="flight") return;
+  if (mission==="tow" && !encounter.attached && !encounter.recovered) {
+    const target=encounter.target;
+    const dx=ship.x-target.x,dy=ship.y-target.y;
+    if (dx<82 || dx>205 || dy>8 || dy<-104 ||
+        Math.hypot(ship.vx-target.vx,ship.vy-target.vy)>44) {
+      comms("Match speed, then move just above and to the right of the disabled Eagle.");
+      return;
+    }
+    encounter.attached=true;
+    comms("Tow attached. Fly to Alpha, then slow down and descend over the recovery zone.");
+    clickTone(560,.17);
+  }
+  if (mission==="signal" && !encounter.verified) {
+    const nearby=signalPositions().filter(x=>!encounter.scanned.has(x))
+      .sort((a,b)=>Math.abs(a-ship.x)-Math.abs(b-ship.x))[0];
+    if (Math.abs(nearby-ship.x)>190) { comms("No readable signal. Fly within 190 m of a beacon."); return; }
+    encounter.scanned.add(nearby);
+    encounter.verified=nearby===pickup;
+    comms(encounter.verified ? "Human distress code confirmed. Land here to collect the crew."
+      : "Alien echo confirmed. Disregard this beacon and scan the next one.");
+    clickTone(encounter.verified ? 620 : 280,.17);
+  }
+  syncHud();
 }
 
 function hookPosition() {
@@ -548,6 +715,22 @@ function syncHud() {
     el("sector").textContent=`WASTE TRANSFER · ${Math.floor(time/60)}:${String(time%60).padStart(2,"0")}`;
     el("objective").textContent=winch.load ? "Carry to the isolation zone" : winch.delivered===2 ? "Transfer complete" : "Hook a canister";
     el("guidance").textContent=`${winch.delivered} of 2 secured · ${Math.round(Math.abs(ship.x-target))} m to ${winch.load ? "drop" : "pickup"}`;
+  } else if (mission==="tow" || mission==="escort") {
+    const other=encounter.target;
+    const gap=Math.round(Math.hypot(other.x-ship.x,other.y-ship.y));
+    el("objective").textContent=encounter.recovered ? "Land at Moonbase Alpha"
+      : mission==="tow" ? encounter.attached ? "Tow to Alpha’s recovery pad" : "Match the disabled Eagle"
+      : "Guide the alien shuttle";
+    el("guidance").textContent=encounter.recovered ? "Clear to land"
+      : mission==="tow" ? encounter.attached ? `${Math.round(Math.abs(base-other.x))} m to recovery zone`
+        : `${gap} m separation · ${(Math.hypot(ship.vx-other.vx,ship.vy-other.vy)/10).toFixed(1)} m/s relative`
+      : `${Math.round(ship.x-other.x)} m lead · aim for 80–245 m`;
+  } else if (mission==="signal" && !encounter.verified) {
+    el("objective").textContent="Verify the distress signal";
+    el("guidance").textContent=`${encounter.scanned.size} false signals cleared · scan within 190 m`;
+  } else if (mission==="night" && !boarding) {
+    el("objective").textContent=carrying() ? "Return to Moonbase Alpha" : "Follow the crew’s radio pings";
+    el("guidance").textContent=`ALT ${Math.max(0,Math.round(ground(ship.x)-ship.y-20))} m · ${clock<encounter.pulseUntil ? "BEACON RECEIVED" : "LISTENING"}`;
   } else {
     el("objective").textContent = carrying() ? `Return the crew to ${moonbaseName}` : boarding ? "Hold for boarding" : "Reach the survey team";
     el("guidance").textContent = boarding ? `${aboard} of ${crew.length} astronauts aboard` : `${Math.round(Math.abs(ship.x-target))} m to ${carrying() ? moonbaseName : "pickup"} · land below 3.1 m/s`;
@@ -558,6 +741,7 @@ function syncHud() {
   el("compact-objective").textContent=mission==="waste"
     ? `${guidance} · Hook ${Math.round(winch.length)} m${winch.load ? " (loaded)" : ""}`
     : guidance;
+  el("mission-action").disabled=mission==="tow" ? encounter.attached || encounter.recovered : encounter.verified;
   el("fuel").textContent = `${fuel}%`;
   el("hull").textContent = `${hull}%`;
   el("fuel-gauge").value = fuel;
@@ -847,6 +1031,70 @@ function drawHazard(hazard,x,y) {
   polygon([shape[0],shape[1],shape[2],[x-5,y-4]],"#333e3f");
 }
 
+function drawEncounter() {
+  if (mode==="ready") return;
+  if (mission==="signal" && !encounter.verified) {
+    for(const x of signalPositions()) {
+      if (encounter.scanned.has(x)) continue;
+      const y=ground(x)-35;
+      polygon([[x,y-23],[x+13,y],[x,y+13],[x-13,y]],"#654d81","#bea7e5");
+      ctx.strokeStyle="#c49cdc";
+      ctx.beginPath();
+      ctx.arc(x,y-6,20+7*Math.sin(clock*3),0,Math.PI*2);
+      ctx.stroke();
+    }
+    return;
+  }
+  const target=encounter.target;
+  if (mission==="tow") {
+    if (encounter.attached) {
+      ctx.strokeStyle="#d1c8a7";
+      ctx.lineWidth=2;
+      ctx.beginPath();
+      ctx.moveTo(ship.x-37,ship.y+8);
+      ctx.quadraticCurveTo((ship.x+target.x)/2,(ship.y+target.y)/2+18,target.x+32,target.y);
+      ctx.stroke();
+    }
+    transporter(target.x,target.y,.72,.02,false,false);
+    rect(target.x-2,target.y-8,5,3,"#ef735d");
+  } else if (mission==="escort") {
+    const {x,y}=target;
+    polygon([[x-44,y],[x-18,y-17],[x+29,y-13],[x+47,y],[x+22,y+10],[x-26,y+10]],"#435f73","#b3ddd8");
+    polygon([[x-13,y-17],[x-4,y-26],[x+15,y-25],[x+25,y-13]],"#6b8797","#c7e0d9");
+    rect(x-18,y-1,42,3,"#9ff0d5");
+    for(let i=-19;i<=19;i+=19) rect(x+i,y+9,7,3,"#f8c782");
+    if (!encounter.recovered) {
+      ctx.strokeStyle=encounter.following ? "#97d7b8a0" : "#e0b67580";
+      ctx.setLineDash([5,6]);
+      ctx.strokeRect(x+80,y-95,165,190);
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+function drawDarkness(width) {
+  const x=ship.x-camera, y=ship.y;
+  const heading=ship.vx<-12 ? -1 : 1;
+  const beamX=x+heading*105,beamY=y+43;
+  const shadow=ctx.createRadialGradient(beamX,beamY,20,beamX,beamY,250);
+  shadow.addColorStop(0,"#03081700");
+  shadow.addColorStop(.38,"#03081708");
+  shadow.addColorStop(.69,"#030817c2");
+  shadow.addColorStop(1,"#030817fa");
+  rect(0,0,width,570,shadow);
+  if (clock<encounter.pulseUntil && !crash) {
+    const age=1.4-(encounter.pulseUntil-clock);
+    const px=destination().x-camera;
+    if(px>=0 && px<=width) {
+      ctx.strokeStyle=`rgba(147,224,215,${Math.max(0,1-age/1.4)})`;
+      ctx.lineWidth=2;
+      ctx.beginPath();
+      ctx.arc(px,ground(destination().x)-25,12+age*78,0,Math.PI*2);
+      ctx.stroke();
+    }
+  }
+}
+
 function draw() {
   if (!viewWidth || !viewHeight) return;
   const scale=viewHeight/570;
@@ -865,7 +1113,9 @@ function draw() {
     rect(x,y,5+i%11,1+(i%3),"#3d4640");
   }
   pad(departure,"DEPARTURE",false);
-  pad(pickup,mission==="waste" ? "WASTE PICKUP" : "SURVEY PICKUP",mission==="waste" ? !winch.load : !carrying());
+  if (mission==="waste" || (crewMission() && (mission!=="signal" || encounter.verified))) {
+    pad(pickup,mission==="waste" ? "WASTE PICKUP" : "SURVEY PICKUP",mission==="waste" ? !winch.load : !carrying());
+  }
   pad(base,mission==="waste" ? "ISOLATION ZONE" : moonbaseName,mission==="waste" ? !!winch.load : carrying());
   if (mission==="waste" && mode!=="ready") {
     for (const crate of canisters) drawCanister(crate);
@@ -875,7 +1125,8 @@ function draw() {
     const {x,y}=obstaclePosition(hazard);
     if (x>=camera-90 && x<=camera+width+90) drawHazard(hazard,x,y);
   }
-  if (mission==="rescue" && mode !== "ready") {
+  drawEncounter();
+  if (crewMission() && (mission!=="signal" || encounter.verified) && mode !== "ready") {
     for (const astronaut of crew) drawAstronaut(astronaut);
   }
   if (mode !== "ready" && mode !== "failed") {
@@ -889,9 +1140,10 @@ function draw() {
   if (crash) drawCrash(crash);
   ctx.restore();
 
+  if (mission==="night" && mode!=="ready" && !crash) drawDarkness(width);
   if (mode === "ready") {
     transporter(width*.74,369+Math.sin(lastTime*.002)*5,Math.min(3.0,width/240),-.16,true,false,true);
-  } else if (mode === "flight") {
+  } else if (mode === "flight" && (mission!=="night" || clock<encounter.pulseUntil)) {
     const marker=destination();
     const target=marker.x-camera;
     if(target>width-102 || target<102){
@@ -922,6 +1174,12 @@ function frame(time) {
 }
 
 window.addEventListener("keydown",(event)=>{
+  if (event.code==="KeyF" && (mission==="tow" || mission==="signal") && mode==="flight" &&
+      !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    missionAction();
+    return;
+  }
   if (event.code==="KeyX" && mission==="waste" && mode==="flight" && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     releaseLoad();
@@ -965,7 +1223,8 @@ el("launch").addEventListener("click",()=>{
   canvas.focus({preventScroll:true});
 });
 el("pause").addEventListener("click",togglePause);
-el("switch-mission").addEventListener("click",selectMission);
+el("mission-select").addEventListener("change",(event)=>selectMission(event.target.value));
+el("mission-action").addEventListener("click",missionAction);
 el("release-load").addEventListener("click",releaseLoad);
 el("sound").addEventListener("click",async ()=>{
   const Audio=window.AudioContext || window.webkitAudioContext;
