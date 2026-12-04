@@ -6,11 +6,12 @@
 <meta name="theme-color" content="#101315">
 <meta name="description" content="Pilot an Eagle transporter in a retro lunar rescue arcade game.">
 <title>Eagle · Lunar Rescue</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <link rel="icon" type="image/svg+xml" href="brand/alpha-moonbase.svg">
 <link rel="preload" as="image" href="sprites/eagle-hero.webp">
 <link rel="preload" as="image" href="sprites/eagle-side.webp">
-<script src="game.js?v=7" defer></script>
+<link rel="preload" as="image" href="sprites/eagle-bank.webp">
+<script src="game.js?v=8" defer></script>
 </head>
 <body>
 <main class="console">
@@ -30,7 +31,10 @@
             <img class="mission-title" src="brand/eagle-title.svg" width="498" height="174" alt="" fetchpriority="high">
             <h2 id="brief-title">Bring them home.</h2>
             <p id="brief-copy">A survey team is stranded beyond the ridge. Fly three rescue routes through lunar craters, relay towers, and meteor traffic. Land softly, wait for all four astronauts to board, then ferry them to Moonbase Alpha.</p>
-            <button class="launch" id="launch" type="button">Launch Eagle</button>
+            <div class="brief-actions">
+              <button class="launch" id="launch" type="button">Launch Eagle</button>
+              <button id="switch-mission" type="button">Try waste transfer</button>
+            </div>
           </div>
         </div>
       </div>
@@ -52,7 +56,7 @@
       <section class="panel route" aria-label="Mission route">
         <h2 class="eyebrow">FLIGHT PATH</h2>
         <div class="track"><span id="position"></span><b></b><b></b><b></b></div>
-        <div class="stops"><span>START</span><span>PICKUP</span><span>Moonbase Alpha</span></div>
+        <div class="stops"><span>START</span><span>PICKUP</span><span id="route-destination">Moonbase Alpha</span></div>
         <p id="score">Best: 0 crew rescued</p>
       </section>
     </aside>
@@ -64,6 +68,11 @@
       <button type="button" data-control="right" aria-label="Steer right"><kbd>→</kbd> Right</button>
       <button type="button" data-control="thrust" aria-label="Apply thrust"><kbd>↑</kbd> Thrust</button>
       <button type="button" data-control="brake" aria-label="Apply airbrake"><kbd>↓</kbd> Brake</button>
+    </div>
+    <div id="winch-controls" class="winch-controls" hidden aria-label="Cargo controls">
+      <button type="button" data-control="lower"><kbd>Q</kbd> Lower hook</button>
+      <button type="button" data-control="raise"><kbd>E</kbd> Raise hook</button>
+      <button type="button" id="release-load"><kbd>X</kbd> Release load</button>
     </div>
     <span class="key-note">WASD or arrows · Space thrusts · Esc pauses</span>
   </footer>

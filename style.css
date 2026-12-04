@@ -61,3 +61,10 @@ dl{border-top:1px solid var(--line);padding-top:.7rem;margin:.25rem 0 0;display:
 }
 .stops span:last-child{text-align:right}
 .overlay[data-state="failed"]{background:linear-gradient(90deg,#231513eb,transparent 95%)}
+.brief-actions{display:flex;flex-wrap:wrap;gap:.55rem}
+.winch-controls{display:flex;flex-wrap:wrap;gap:.42rem}
+.winch-controls[hidden]{display:none}
+.winch-controls button{touch-action:none;user-select:none}
+.winch-controls button.active{background:var(--amber);color:#111}
+@media(max-width:520px){.winch-controls{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:.3rem}.winch-controls button{font-size:.82rem;padding:.25rem}}
+#sector[data-urgent="true"]{color:#ffc18c}

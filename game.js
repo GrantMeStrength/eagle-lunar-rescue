@@ -5,6 +5,8 @@ const canvas = el("flight");
 const ctx = canvas.getContext("2d");
 const panelFace = window.getComputedStyle?.(canvas).getPropertyValue("--panel-face").trim() || "monospace";
 const eagleSide = new Image();
+const eagleBank = new Image();
+eagleBank.src = "sprites/eagle-bank.webp";
 const eagleHero = new Image();
 eagleSide.src = "sprites/eagle-side.webp";
 eagleHero.src = "sprites/eagle-hero.webp";
@@ -30,6 +32,15 @@ const sectors = [
   }
 ];
 const moonbaseName = "Moonbase Alpha";
+const wasteRoute = {
+  name:"Waste Transfer", pickup:790, base:2210, floor:514,
+  skyline:[-18,-45,-70,-29,12,-61,-28,12,-38,-17],
+  hazards:["mast","rock"],
+  warning:"Hover above a canister. Hold Q to lower the hook and E to reel it in."
+};
+const wasteTimeLimit = 145;
+const winchMin = 8;
+const winchMax = 127;
 const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -41,8 +52,11 @@ const stars = Array.from({length:105}, (_, i) => ({
 const heldKeys = new Map();
 const pointers = new Map();
 const controls = [...document.querySelectorAll("[data-control]")];
-const keys = {ArrowLeft:"left",KeyA:"left",ArrowRight:"right",KeyD:"right",ArrowUp:"thrust",KeyW:"thrust",Space:"thrust",ArrowDown:"brake",KeyS:"brake"};
+const keys = {ArrowLeft:"left",KeyA:"left",ArrowRight:"right",KeyD:"right",ArrowUp:"thrust",KeyW:"thrust",Space:"thrust",ArrowDown:"brake",KeyS:"brake",KeyQ:"lower",KeyE:"raise"};
 let mode = "ready";
+let mission = "rescue";
+let winch;
+let canisters = [];
 let stage = 1;
 let sector, pickup, base, length, terrain;
 let rescued = 0;
@@ -104,17 +118,21 @@ function buildHazards() {
 }
 
 function prepare() {
-  sector = sectors[stage-1];
+  sector = mission === "waste" ? wasteRoute : sectors[stage-1];
   ({pickup,base} = sector);
   length = base + 310;
   terrain = buildTerrain();
   obstacles = buildHazards();
-  ship = {x:departure,y:ground(departure)-20,vx:0,vy:0,fuel:100,hull:100,angle:0,invulnerable:0};
+  ship = {x:departure,y:ground(departure)-20,vx:0,vy:0,fuel:100,hull:100,angle:0,bank:0,invulnerable:0};
   effects = [];
   crash = null;
   crew = Array.from({length:4}, (_, i) => ({
     x:pickup + 86 + 14*i, pace:41 + 2*(i%3), phase:0, moving:false, boarded:false, facing:-1
   }));
+  winch = {length:winchMin, angle:0, swing:0, load:null, delivered:0, holdoff:0, previousY:null};
+  canisters = mission === "waste" ? [-59,58].map(offset => ({
+    x:pickup+offset, y:sector.floor-12, delivered:false
+  })) : [];
   aboard = 0;
   boarding = false;
   lastPad = "START";
@@ -123,7 +141,33 @@ function prepare() {
   syncHud();
 }
 
-function carrying() { return aboard === crew.length; }
+function carrying() { return mission === "rescue" && aboard === crew.length; }
+
+function destination() {
+  if (mission === "rescue") return carrying() ? {x:base,label:moonbaseName} : {x:pickup,label:"PICKUP"};
+  if (winch.load) return {x:base,label:"ISOLATION PAD"};
+  return {x:canisters.find(crate=>!crate.delivered)?.x ?? base,label:"CANISTERS"};
+}
+
+function selectMission() {
+  mission = mission === "rescue" ? "waste" : "rescue";
+  mode = "ready";
+  stage = 1;
+  rescued = 0;
+  clearInput();
+  prepare();
+  el("pause").disabled = true;
+  el("switch-mission").textContent = mission === "waste" ? "Back to rescue" : "Try waste transfer";
+  el("winch-controls").hidden = mission !== "waste";
+  el("route-destination").textContent = mission === "waste" ? "Isolation Zone" : moonbaseName;
+  if (mission === "waste") {
+    overlay("WASTE TRANSFER", "Race the clock.", "Move two unstable nuclear-waste canisters to the isolation zone. Hover low, lower the hook with Q, then reel in with E. Set each canister down gently and press X to release.", "Start transfer");
+    el("brief").dataset.state = "waste-ready";
+  } else {
+    overlay("FLIGHT BRIEFING", "Bring them home.", "A survey team is stranded beyond the ridge. Fly three rescue routes through lunar craters, relay towers, and meteor traffic. Land softly, wait for all four astronauts to board, then ferry them to Moonbase Alpha.", "Launch Eagle");
+  }
+  comms("Flight Control standing by.");
+}
 
 function comms(message) { el("radio").textContent = message; }
 function clearInput() { heldKeys.clear(); pointers.clear(); showInputs(); }
@@ -141,7 +185,7 @@ function overlay(label, title, copy, button) {
 
 function begin() {
   if (mode === "complete") {
-    stage = stage < sectors.length ? stage + 1 : 1;
+    stage = mission === "rescue" && stage < sectors.length ? stage + 1 : 1;
     if (stage === 1) rescued = 0;
     prepare();
   } else if (mode !== "paused") {
@@ -153,7 +197,8 @@ function begin() {
   el("brief").hidden = true;
   el("pause").disabled = false;
   el("pause").textContent = "Pause";
-  comms(carrying() ? `Crew aboard. Proceed to ${moonbaseName}.`
+  comms(mission === "waste" && winch.load ? "Canister secured. Head to the isolation zone."
+    : carrying() ? `Crew aboard. Proceed to ${moonbaseName}.`
     : boarding ? "Hold on the pad until all four astronauts are aboard."
     : sector.warning);
   clickTone(440, .1);
@@ -183,6 +228,13 @@ function finish(success, reason, explode = true) {
     }
     comms(reason);
     syncHud();
+    return;
+  }
+  if (mission === "waste") {
+    syncHud();
+    comms("Both canisters secured in the isolation zone.");
+    overlay("TRANSFER COMPLETE", "Zone secured.", "Both canisters reached the isolation zone before the timer expired.", "Fly again");
+    clickTone(660,.24);
     return;
   }
   rescued += 4;
@@ -291,19 +343,23 @@ function collidesWith(hazard, point, ship) {
 function step(dt) {
   clock += dt;
   const p = ship;
+  const previousVx=p.vx;
   const thrust = active("thrust") && p.fuel > 0;
   const steering = Number(active("right")) - Number(active("left"));
   const steer = p.fuel > 0 ? steering : 0;
   const brake = active("brake") && p.fuel > 0;
   p.invulnerable = Math.max(0, p.invulnerable - dt);
-  p.vx += steer * 155 * dt;
+  p.vx += steer * (winch.load ? 128 : 155) * dt;
   p.vx *= Math.exp(-(brake ? 4.8 : .72) * dt);
-  p.vy += (49 - (thrust ? 136 : 0)) * dt;
+  p.vy += (49 - (thrust ? (winch.load ? 115 : 136) : 0)) * dt;
   if (brake) p.vy *= Math.exp(-1.35 * dt);
   p.vx = clamp(p.vx,-158,158);
   p.vy = clamp(p.vy,-120,155);
-  p.angle += (steer * .17 - p.angle) * Math.min(1,dt*7);
-  p.fuel = Math.max(0,p.fuel - ((thrust ? 1.85 : 0) + Math.abs(steer)*.44 + (brake ? .73 : 0)) * dt);
+  p.angle += (steer * .048 - p.angle) * Math.min(1,dt*6);
+  const bankTarget=p.y < ground(p.x)-21 ? steer : 0;
+  p.bank += (bankTarget-p.bank)*Math.min(1,dt*6);
+  const fuelUse=(thrust ? 1.85 : 0)+Math.abs(steer)*.44+(brake ? .73 : 0);
+  p.fuel=Math.max(0,p.fuel-fuelUse*(mission==="waste" ? .8 : 1)*dt);
   p.x = clamp(p.x + p.vx*dt,45,length-45);
   p.y += p.vy*dt;
   if (p.y < 40) { p.y = 40; p.vy = Math.max(0,p.vy); }
@@ -328,7 +384,7 @@ function step(dt) {
       p.vy = -21;
     } else {
       p.vy = 0;
-      if (pad === "PICKUP" && !carrying() && Math.abs(p.vx) <= 18 && !thrust) {
+      if (mission === "rescue" && pad === "PICKUP" && !carrying() && Math.abs(p.vx) <= 18 && !thrust) {
         boardCrew(dt);
       } else if (pad === "BASE" && carrying()) {
         finish(true);
@@ -342,6 +398,11 @@ function step(dt) {
     if (p.fuel <= 0 && !boarding) { finish(false,"Fuel exhausted. Use short thrust bursts and refuel at pickup.",false); return; }
   } else if (p.y < gear - 20) {
     lastPad = "air";
+  }
+
+  if (mission === "waste") {
+    updateWinch(dt,(p.vx-previousVx)/dt);
+    if (mode !== "flight") return;
   }
 
   if (p.invulnerable===0) {
@@ -366,6 +427,85 @@ function step(dt) {
   }
   hudTime += dt;
   if (hudTime >= .12) { syncHud(); hudTime = 0; }
+}
+
+function hookPosition() {
+  return {
+    x:ship.x+Math.sin(winch.angle)*winch.length,
+    y:ship.y+13+Math.cos(winch.angle)*winch.length
+  };
+}
+
+function updateWinch(dt,horizontalAcceleration) {
+  if (clock>=wasteTimeLimit) {
+    const center=winch.load ? hookPosition() : canisters.find(crate=>!crate.delivered);
+    finish(false,"Transfer window expired. The remaining canister detonated.");
+    if (center && crash) Object.assign(crash,{x:center.x,y:center.y,focus:true});
+    return;
+  }
+
+  winch.holdoff=Math.max(0,winch.holdoff-dt);
+  const control=Number(active("lower"))-Number(active("raise"));
+  const previousLength=winch.length;
+  const nextLength=clamp(previousLength+control*37*dt,winchMin,winchMax);
+  const damping=winch.load ? 1.25 : 2.4;
+  // Ship acceleration drives the pendulum and changing rope length shifts its swing.
+  const reelRate=(nextLength-previousLength)/dt;
+  const angularAcceleration=-(49*Math.sin(winch.angle)+clamp(horizontalAcceleration,-240,240)*Math.cos(winch.angle))/nextLength
+    -(damping+2*reelRate/Math.max(40,nextLength))*winch.swing;
+  winch.swing=clamp(winch.swing+angularAcceleration*dt,-2.4,2.4);
+  winch.angle=clamp(winch.angle+winch.swing*dt,-1.08,1.08);
+  winch.length=nextLength;
+
+  const hook=hookPosition();
+  const floor=ground(hook.x);
+  if (winch.load) {
+    const previousY=winch.previousY ?? hook.y;
+    winch.previousY=hook.y;
+    winch.load.x=hook.x;
+    winch.load.y=Math.min(hook.y+10,floor-12);
+    const downSpeed=(hook.y-previousY)/dt;
+    if (hook.y+23>floor && (Math.abs(ship.vx)>52 || downSpeed>73) && winch.holdoff===0) {
+      winch.holdoff=1.2;
+      winch.swing*=-.4;
+      winch.length=Math.max(winchMin,winch.length-17);
+      winch.previousY=null;
+      damage(20,hook.x,floor-12);
+      if (mode==="flight") comms("Canister struck the surface. Reel the load in before moving.");
+    }
+  } else if (winch.holdoff===0 && winch.length>=20 && Math.abs(ship.vx)<24 && Math.abs(ship.vy)<29) {
+    const crate=canisters.find(item=>!item.delivered && Math.abs(item.x-hook.x)<13 && Math.abs(item.y-10-hook.y)<15);
+    if (crate) {
+      winch.load=crate;
+      winch.previousY=null;
+      winch.holdoff=.75;
+      comms("Canister latched. Reel in before flying to the isolation zone.");
+      clickTone(580,.15);
+      syncHud();
+    }
+  }
+}
+
+function releaseLoad() {
+  if (mission!=="waste" || mode!=="flight") return;
+  if (!winch.load) { comms("Hook empty. Lower it onto the top of a canister."); return; }
+  const hook=hookPosition();
+  if (Math.abs(hook.x-base)>74) { comms("Carry the canister to the isolation pad before releasing."); return; }
+  if (Math.abs(hook.y+22-ground(hook.x))>15 || Math.abs(ship.vx)>23 || Math.abs(ship.vy)>25 || Math.abs(winch.swing)>.37) {
+    comms("Steady the Eagle and lower the canister gently onto the pad first.");
+    return;
+  }
+  const slot=base+(winch.delivered===0 ? -34 : 34);
+  Object.assign(winch.load,{x:slot,y:ground(slot)-12,delivered:true});
+  winch.load=null;
+  winch.holdoff=1;
+  winch.delivered++;
+  if (winch.delivered===canisters.length) finish(true);
+  else {
+    comms("First canister secured. Return for the second.");
+    clickTone(660,.16);
+    syncHud();
+  }
 }
 
 function boardCrew(dt) {
@@ -397,10 +537,19 @@ function boardCrew(dt) {
 }
 
 function syncHud() {
-  const target = carrying() ? base : pickup;
+  const target = destination().x;
+  el("sector").dataset.urgent = "false";
   el("sector").textContent = `SECTOR ${String(stage).padStart(2,"0")} · ${sector.name.toUpperCase()}`;
-  el("objective").textContent = carrying() ? `Return the crew to ${moonbaseName}` : boarding ? "Hold for boarding" : "Reach the survey team";
-  el("guidance").textContent = boarding ? `${aboard} of ${crew.length} astronauts aboard` : `${Math.round(Math.abs(ship.x-target))} m to ${carrying() ? moonbaseName : "pickup"} · land below 3.1 m/s`;
+  if (mission === "waste") {
+    const time=Math.max(0,Math.ceil(wasteTimeLimit-clock));
+    el("sector").dataset.urgent = String(time<=20);
+    el("sector").textContent=`WASTE TRANSFER · ${Math.floor(time/60)}:${String(time%60).padStart(2,"0")}`;
+    el("objective").textContent=winch.load ? "Carry to the isolation zone" : winch.delivered===2 ? "Transfer complete" : "Hook a canister";
+    el("guidance").textContent=`${winch.delivered} of 2 secured · ${Math.round(Math.abs(ship.x-target))} m to ${winch.load ? "drop" : "pickup"}`;
+  } else {
+    el("objective").textContent = carrying() ? `Return the crew to ${moonbaseName}` : boarding ? "Hold for boarding" : "Reach the survey team";
+    el("guidance").textContent = boarding ? `${aboard} of ${crew.length} astronauts aboard` : `${Math.round(Math.abs(ship.x-target))} m to ${carrying() ? moonbaseName : "pickup"} · land below 3.1 m/s`;
+  }
   const fuel = Math.ceil(ship.fuel), hull = Math.max(0,ship.hull);
   el("compact-telemetry").textContent = `FUEL ${fuel}% · ${(Math.abs(ship.vy)/10).toFixed(1)} m/s${ship.vy < -1 ? " ↑" : ship.vy > 1 ? " ↓" : ""}`;
   el("fuel").textContent = `${fuel}%`;
@@ -410,7 +559,9 @@ function syncHud() {
   el("altitude").textContent = `${Math.max(0,Math.round(ground(ship.x)-ship.y-20))} m`;
   el("speed").textContent = `${(Math.abs(ship.vy)/10).toFixed(1)} m/s ${ship.vy < -1 ? "↑" : ship.vy > 1 ? "↓" : ""}`;
   el("position").style.left = `${clamp((ship.x-departure)/(base-departure)*100,0,100)}%`;
-  el("score").textContent = `Best: ${best} crew rescued`;
+  el("score").textContent = mission === "waste"
+    ? `Hook: ${Math.round(winch.length)} m · ${winch.load ? "LOAD ATTACHED" : "EMPTY"}`
+    : `Best: ${best} crew rescued`;
 }
 
 function resize() {
@@ -434,15 +585,16 @@ function rect(x,y,w,h,color) {
   ctx.fillRect(x,y,w,h);
 }
 
-function transporter(x,y,size,angle,flame,cargo,briefing=false,forward=false) {
+function transporter(x,y,size,angle,flame,cargo,briefing=false,forward=false,bank=0) {
+  const useBank = !briefing && eagleBank.naturalWidth && !reduceMotion?.matches;
   const sprite = briefing && eagleHero.naturalWidth ? eagleHero : eagleSide;
   if (!sprite.naturalWidth) return;
 
   const width = briefing ? 132 : 127;
-  const height = width * sprite.naturalHeight / sprite.naturalWidth;
+  const height = width * (useBank ? eagleBank.naturalHeight / 7 / eagleBank.naturalWidth : sprite.naturalHeight / sprite.naturalWidth);
   const left = -width/2;
   // Keep the bottom of the landing feet aligned with the physics contact point.
-  const top = (briefing ? height/2 : 20/.72) - height;
+  const top = (briefing ? height/2 : 20/.72) - height*(useBank ? .8 : 1);
   ctx.save();
   ctx.translate(x,y);
   ctx.rotate(angle);
@@ -450,7 +602,7 @@ function transporter(x,y,size,angle,flame,cargo,briefing=false,forward=false) {
   if (flame) {
     const anchors = briefing && sprite === eagleHero
       ? [[.21,.63],[.69,.82]]
-      : [[.23,.75],[.77,.75]];
+      : [[.23,useBank ? .63 : .75],[.77,useBank ? .63 : .75]];
     const plume = 16 + Math.sin(lastTime*.055)*4;
     for (const [u,v] of anchors) {
       const nozzleX = left + width*u;
@@ -461,7 +613,7 @@ function transporter(x,y,size,angle,flame,cargo,briefing=false,forward=false) {
   }
   if (forward) {
     const flicker=reduceMotion?.matches ? 0 : Math.sin(lastTime*.065)*9;
-    for (const heightFraction of [.21,.43,.63]) {
+    for (const heightFraction of (useBank ? [.18,.35,.51] : [.21,.43,.63])) {
       const nozzleY=top+height*heightFraction;
       const reach=32+flicker+heightFraction*10;
       polygon([[left+4,nozzleY-4],[left+4,nozzleY+4],[left-reach,nozzleY]],"#eb6238");
@@ -469,7 +621,13 @@ function transporter(x,y,size,angle,flame,cargo,briefing=false,forward=false) {
       polygon([[left+2,nozzleY-1.25],[left+2,nozzleY+1.25],[left-reach*.37,nozzleY]],"#fff3ce");
     }
   }
-  ctx.drawImage(sprite,left,top,width,height);
+  if (useBank) {
+    const frame=Math.round((clamp(bank,-1,1)+1)*3);
+    const frameHeight=eagleBank.naturalHeight/7;
+    ctx.drawImage(eagleBank,0,frame*frameHeight,eagleBank.naturalWidth,frameHeight,left,top,width,height);
+  } else {
+    ctx.drawImage(sprite,left,top,width,height);
+  }
   if (cargo) {
     ctx.fillStyle = "#ffd084";
     ctx.beginPath();
@@ -620,6 +778,27 @@ function drawCrash({x,y,age,fragments}) {
   ctx.restore();
 }
 
+function drawCanister(crate) {
+  const {x,y}=crate;
+  rect(x-10,y-13,20,25,crate.delivered ? "#769680" : "#c29643");
+  rect(x-8,y-10,4,19,"#e0bd69");
+  rect(x-11,y-13,22,3,"#34373a");
+  rect(x-11,y+9,22,3,"#34373a");
+  polygon([[x,y-7],[x+6,y+4],[x-6,y+4]],"#2a2921");
+  rect(x-.7,y-4,1.4,5,"#f7c44c");
+}
+
+function drawWinch() {
+  const hook=hookPosition();
+  const endY=Math.min(hook.y,ground(hook.x)-(winch.load ? 22 : 4));
+  ctx.strokeStyle="#d2d5cb";
+  ctx.lineWidth=1.6;
+  ctx.beginPath(); ctx.moveTo(ship.x,ship.y+13); ctx.lineTo(hook.x,endY); ctx.stroke();
+  ctx.strokeStyle="#e3b665";
+  ctx.lineWidth=2.5;
+  ctx.beginPath(); ctx.arc(hook.x,endY,3.2,0,Math.PI*1.5); ctx.stroke();
+}
+
 function drawHazard(hazard,x,y) {
   if (hazard.kind==="mast") {
     polygon([[x-18,hazard.floor],[x-4,y+10],[x+4,y+10],[x+18,hazard.floor]],"#202c31","#779197");
@@ -666,7 +845,8 @@ function draw() {
   if (!viewWidth || !viewHeight) return;
   const scale=viewHeight/570;
   const width=viewWidth/scale;
-  camera=mode === "ready" ? 0 : clamp(ship.x-width*.42,0,Math.max(0,length-width));
+  const focusX=crash?.focus ? crash.x : ship.x;
+  camera=mode === "ready" ? 0 : clamp(focusX-width*.42,0,Math.max(0,length-width));
   ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);
   landscape(scale);
   ctx.save();
@@ -678,19 +858,25 @@ function draw() {
     const x=(i*139+i*i*37)%length, y=ground(x)+9+(i%8)*6;
     rect(x,y,5+i%11,1+(i%3),"#3d4640");
   }
-  pad(departure,"DEPARTURE",false); pad(pickup,"SURVEY PICKUP",!carrying()); pad(base,moonbaseName,carrying());
+  pad(departure,"DEPARTURE",false);
+  pad(pickup,mission==="waste" ? "WASTE PICKUP" : "SURVEY PICKUP",mission==="waste" ? !winch.load : !carrying());
+  pad(base,mission==="waste" ? "ISOLATION ZONE" : moonbaseName,mission==="waste" ? !!winch.load : carrying());
+  if (mission==="waste" && mode!=="ready") {
+    for (const crate of canisters) drawCanister(crate);
+    if (mode!=="failed" && winch.length>winchMin+1) drawWinch();
+  }
   for (const hazard of obstacles) {
     const {x,y}=obstaclePosition(hazard);
     if (x>=camera-90 && x<=camera+width+90) drawHazard(hazard,x,y);
   }
-  if (mode !== "ready") {
+  if (mission==="rescue" && mode !== "ready") {
     for (const astronaut of crew) drawAstronaut(astronaut);
   }
   if (mode !== "ready" && mode !== "failed") {
     if (ship.invulnerable===0 || Math.floor(clock*12)%2===0) {
       const powered=mode==="flight" && ship.fuel>0;
       transporter(ship.x,ship.y,.72,ship.angle,powered&&active("thrust"),carrying(),false,
-        powered&&active("right")&&!active("left"));
+        powered&&active("right")&&!active("left"),ship.bank);
     }
   }
   for(const spark of effects) rect(spark.x,spark.y,3,2,"#ffb752");
@@ -700,12 +886,13 @@ function draw() {
   if (mode === "ready") {
     transporter(width*.74,369+Math.sin(lastTime*.002)*5,Math.min(3.0,width/240),-.16,true,false,true);
   } else if (mode === "flight") {
-    const target=(carrying() ? base : pickup)-camera;
+    const marker=destination();
+    const target=marker.x-camera;
     if(target>width-102 || target<102){
       const x=clamp(target,88,width-88);
       rect(x-83,17,166,24,"#101618");
       ctx.fillStyle="#ffc370";ctx.textAlign="center";ctx.font=`600 12px ${panelFace}`;
-      ctx.fillText(`${target<x ? "◀" : "▶"} ${carrying() ? moonbaseName : "PICKUP"}`,x,33);
+      ctx.fillText(`${target<x ? "◀" : "▶"} ${marker.label}`,x,33);
     }
   }
 }
@@ -729,6 +916,11 @@ function frame(time) {
 }
 
 window.addEventListener("keydown",(event)=>{
+  if (event.code==="KeyX" && mission==="waste" && mode==="flight" && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    releaseLoad();
+    return;
+  }
   if (event.code==="Escape" || event.code==="KeyP") {
     if (!event.repeat && (mode==="flight" || mode==="paused")) { event.preventDefault(); togglePause(); }
     return;
@@ -761,6 +953,8 @@ el("launch").addEventListener("click",()=>{
   canvas.focus({preventScroll:true});
 });
 el("pause").addEventListener("click",togglePause);
+el("switch-mission").addEventListener("click",selectMission);
+el("release-load").addEventListener("click",releaseLoad);
 el("sound").addEventListener("click",async ()=>{
   const Audio=window.AudioContext || window.webkitAudioContext;
   if(!Audio) return;
