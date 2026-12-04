@@ -68,3 +68,79 @@ dl{border-top:1px solid var(--line);padding-top:.7rem;margin:.25rem 0 0;display:
 .winch-controls button.active{background:var(--amber);color:#111}
 @media(max-width:520px){.winch-controls{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:.3rem}.winch-controls button{font-size:.82rem;padding:.25rem}}
 #sector[data-urgent="true"]{color:#ffc18c}
+
+.compact-objective{display:none}
+.console{
+  padding-left:max(clamp(.75rem,2.5vw,2.5rem),env(safe-area-inset-left));
+  padding-right:max(clamp(.75rem,2.5vw,2.5rem),env(safe-area-inset-right));
+}
+.controls button{
+  touch-action:none;
+  -webkit-user-select:none;
+  user-select:none;
+  -webkit-touch-callout:none;
+}
+@media (max-width:850px), (pointer:coarse){
+  body[data-flight-active] .console{
+    height:100vh;
+    height:100dvh;
+    display:grid;
+    grid-template: auto minmax(0,1fr) auto / minmax(0,1fr);
+    padding-top:max(.35rem,env(safe-area-inset-top));
+    padding-bottom:max(.35rem,env(safe-area-inset-bottom));
+    padding-inline-start:max(.45rem,env(safe-area-inset-left));
+    padding-inline-end:max(.45rem,env(safe-area-inset-right));
+  }
+  body[data-flight-active] .deck{display:contents}
+  body[data-flight-active] .mast{grid-row:1;flex-wrap:nowrap;gap:.35rem;padding-bottom:.3rem}
+  body[data-flight-active] .identity{min-width:0;gap:.35rem}
+  body[data-flight-active] .identity .eyebrow{display:none}
+  body[data-flight-active] .mark{width:2.65rem}
+  body[data-flight-active] h1{font-size:clamp(.85rem,2.6vw,1.25rem)}
+  body[data-flight-active] .utility{gap:.25rem}
+  body[data-flight-active] .utility button{min-height:44px;padding:.3rem .45rem;font-size:.85rem}
+  body[data-flight-active] .viewport{grid-row:2;min-height:0}
+  body[data-flight-active] .screen{min-height:0}
+  body[data-flight-active] .scopebar{
+    flex-shrink:0;display:flex;flex-wrap:wrap;gap:.15rem .6rem;
+    min-height:0;padding:.28rem .45rem;font-size:.8rem
+  }
+  body[data-flight-active] .scopebar>span:first-child{display:none}
+  body[data-flight-active] #compact-telemetry{display:inline;color:var(--mint)}
+  body[data-flight-active] .radiobar{min-height:0;padding:.2rem .45rem;gap:.38rem;font-size:.81rem}
+  body[data-flight-active] .radiobar .eyebrow{font-size:.72rem}
+  body[data-flight-active] #radio{
+    display:block;line-height:1.2;min-height:2.4em;min-width:0;
+  }
+  body[data-flight-active] .compact-objective{
+    display:block;padding:.2rem .45rem;border-top:1px solid var(--line);
+    color:var(--mint);font-size:.8rem;line-height:1.2;min-height:1.6rem
+  }
+  body[data-flight-active] .instruments{display:none}
+  body[data-flight-active] .controls{
+    grid-row:3;position:static;display:flex;gap:.25rem;margin:0;
+    padding:.3rem 0 0;
+  }
+  body[data-flight-active] .control-set,body[data-flight-active] .winch-controls:not([hidden]){
+    display:grid;flex:1 0 100%;gap:.3rem
+  }
+  body[data-flight-active] .control-set{grid-template-columns:repeat(4,minmax(0,1fr))}
+  body[data-flight-active] .winch-controls{grid-template-columns:repeat(3,minmax(0,1fr))}
+  body[data-flight-active] .controls button{min-height:48px;padding:.22rem .18rem;font-size:.9rem}
+  body[data-flight-active] .control-set kbd{display:inline}
+  body[data-flight-active] .key-note{display:none}
+  body[data-flight-active] .overlay{overflow:auto;align-items:safe center}
+  body[data-flight-active] .briefcard h2{font-size:clamp(1.55rem,5vw,3.8rem)}
+  body[data-flight-active] .briefcard p:not(.eyebrow){margin:.45rem 0}
+}
+@media (max-height:510px) and (orientation:landscape) and (pointer:coarse),
+       (max-height:510px) and (orientation:landscape) and (max-width:850px){
+  body[data-flight-active] .control-set,body[data-flight-active] .winch-controls:not([hidden]){flex:1 1 auto}
+  body[data-flight-active] .controls button{min-height:44px}
+  body[data-flight-active] #radio{min-height:1.2em}
+}
+@media(max-width:620px){
+  body:not([data-flight-active]) .screen{min-height:clamp(340px,55svh,440px)}
+  body:not([data-flight-active]) .overlay{position:relative;min-height:inherit}
+  body:not([data-flight-active]) .utility button{min-height:44px}
+}

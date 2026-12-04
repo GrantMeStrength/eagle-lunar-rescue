@@ -36,7 +36,7 @@ const wasteRoute = {
   name:"Waste Transfer", pickup:790, base:2210, floor:514,
   skyline:[-18,-45,-70,-29,12,-61,-28,12,-38,-17],
   hazards:["mast","rock"],
-  warning:"Hover above a canister. Hold Q to lower the hook and E to reel it in."
+  warning:"Hover above a canister. Hold Lower hook (Q), then Raise hook (E)."
 };
 const wasteTimeLimit = 145;
 const winchMin = 8;
@@ -156,12 +156,13 @@ function selectMission() {
   rescued = 0;
   clearInput();
   prepare();
+  document.body?.removeAttribute("data-flight-active");
   el("pause").disabled = true;
   el("switch-mission").textContent = mission === "waste" ? "Back to rescue" : "Try waste transfer";
   el("winch-controls").hidden = mission !== "waste";
   el("route-destination").textContent = mission === "waste" ? "Isolation Zone" : moonbaseName;
   if (mission === "waste") {
-    overlay("WASTE TRANSFER", "Race the clock.", "Move two unstable nuclear-waste canisters to the isolation zone. Hover low, lower the hook with Q, then reel in with E. Set each canister down gently and press X to release.", "Start transfer");
+    overlay("WASTE TRANSFER", "Race the clock.", "Move two unstable nuclear-waste canisters to the isolation zone. Hover low and hold Lower hook (Q), then Raise hook (E). Set each canister down gently and use Release load (X).", "Start transfer");
     el("brief").dataset.state = "waste-ready";
   } else {
     overlay("FLIGHT BRIEFING", "Bring them home.", "A survey team is stranded beyond the ridge. Fly three rescue routes through lunar craters, relay towers, and meteor traffic. Land softly, wait for all four astronauts to board, then ferry them to Moonbase Alpha.", "Launch Eagle");
@@ -192,6 +193,7 @@ function begin() {
     prepare();
   }
   mode = "flight";
+  document.body?.setAttribute("data-flight-active","true");
   elapsed = 0;
   clearInput();
   el("brief").hidden = true;
@@ -551,7 +553,11 @@ function syncHud() {
     el("guidance").textContent = boarding ? `${aboard} of ${crew.length} astronauts aboard` : `${Math.round(Math.abs(ship.x-target))} m to ${carrying() ? moonbaseName : "pickup"} · land below 3.1 m/s`;
   }
   const fuel = Math.ceil(ship.fuel), hull = Math.max(0,ship.hull);
-  el("compact-telemetry").textContent = `FUEL ${fuel}% · ${(Math.abs(ship.vy)/10).toFixed(1)} m/s${ship.vy < -1 ? " ↑" : ship.vy > 1 ? " ↓" : ""}`;
+  el("compact-telemetry").textContent = `FUEL ${fuel}% · HULL ${hull}% · ${(Math.abs(ship.vy)/10).toFixed(1)} m/s${ship.vy < -1 ? " ↑" : ship.vy > 1 ? " ↓" : ""}`;
+  const guidance=el("guidance").textContent;
+  el("compact-objective").textContent=mission==="waste"
+    ? `${guidance} · Hook ${Math.round(winch.length)} m${winch.load ? " (loaded)" : ""}`
+    : guidance;
   el("fuel").textContent = `${fuel}%`;
   el("hull").textContent = `${hull}%`;
   el("fuel-gauge").value = fuel;
@@ -935,17 +941,23 @@ window.addEventListener("keydown",(event)=>{
 window.addEventListener("keyup",(event)=>{ heldKeys.delete(event.code); showInputs(); });
 window.addEventListener("blur",clearInput);
 document.addEventListener("visibilitychange",()=>{ if(document.hidden && mode==="flight") togglePause(); });
+function releasePointer(event) {
+  if (pointers.delete(event.pointerId)) showInputs();
+}
+
+window.addEventListener("pointerup",releasePointer);
+window.addEventListener("pointercancel",releasePointer);
 controls.forEach((button)=>{
   button.addEventListener("pointerdown",(event)=>{
-    if(mode!=="flight" || event.button!==0) return;
+    if (mode!=="flight" || (event.pointerType==="mouse" && event.button!==0)) return;
     event.preventDefault();
-    button.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId,button.dataset.control);
+    // Each contact stays bound to its own button even when a thumb slides off it.
+    try { button.setPointerCapture?.(event.pointerId); } catch {}
     showInputs();
   });
-  for(const event of ["pointerup","pointercancel","lostpointercapture"]){
-    button.addEventListener(event,(pointer)=>{ pointers.delete(pointer.pointerId); showInputs(); });
-  }
+  button.addEventListener("lostpointercapture",releasePointer);
+  button.addEventListener("contextmenu",(event)=>event.preventDefault());
 });
 el("launch").addEventListener("click",()=>{
   begin();

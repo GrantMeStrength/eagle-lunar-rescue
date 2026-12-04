@@ -2,16 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101315">
 <meta name="description" content="Pilot an Eagle transporter in a retro lunar rescue arcade game.">
 <title>Eagle · Lunar Rescue</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <link rel="icon" type="image/svg+xml" href="brand/alpha-moonbase.svg">
 <link rel="preload" as="image" href="sprites/eagle-hero.webp">
 <link rel="preload" as="image" href="sprites/eagle-side.webp">
 <link rel="preload" as="image" href="sprites/eagle-bank.webp">
-<script src="game.js?v=8" defer></script>
+<script src="game.js?v=9" defer></script>
 </head>
 <body>
 <main class="console">
@@ -39,6 +39,7 @@
         </div>
       </div>
       <div class="radiobar"><span class="eyebrow">COMMS</span><span id="radio" role="status">Flight Control standing by.</span></div>
+      <div id="compact-objective" class="compact-objective"></div>
     </section>
 
     <aside class="instruments" aria-label="Flight instruments">
